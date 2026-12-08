@@ -178,8 +178,10 @@ Testing that used data we cannot publish, described in aggregate.
 - **Receiver decoders.** Converted to RINEX and compared with the receiver makers' own converters: Trimble
   T01, 28 logs and 25,842 epochs, every RINEX line identical; Topcon, 12,076 of 12,076 epochs with code,
   Doppler and signal strength identical and phase within 0.002 cycle; Septentrio SBF, all values identical.
-- The engine's office-processing results were also compared with commercial office software on the same
-  jobs; those results are not published.
+- **Against commercial office software.** The same jobs were also processed in a commercial office
+  package. The engine's results were as precise or better, and it processed all 229 baselines in under
+  3 minutes against about 80 minutes, as it solves baselines in parallel. The package is not named and its
+  detailed results are not published.
 
 ## 6. Limits
 
