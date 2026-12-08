@@ -13,6 +13,7 @@
 | `geomaticist-gnss-decoders` | receiver formats to RINEX: Trimble T04, Leica MDB / DBX, Topcon / Javad GREIS, u-blox UBX, NovAtel, RTCM 3 MSM logs, Septentrio SBF, Trimble T01 (built-in reader, the maker's unpacking program as fallback); antenna name table; the `gnss-decode` program | core, rinex |
 | `geomaticist-gnss-cli` | the `gnss` command line | core, rinex, products, engine, ppp, events |
 | `geomaticist-gnss-py` | Python bindings (PyO3, abi3) | core, rinex, products, engine, events, decoders |
+| `geomaticist-gnss-validation` (folder `validation`) | the `cors-study` program: the worldwide CORS study of [VALIDATION.md](VALIDATION.md), its case list and reference coordinates | core, rinex, products, engine |
 | `xtask` | `cargo xtask ci`, `cargo xtask check-deps` | cargo_metadata |
 
 ```
@@ -85,6 +86,9 @@ passes) with results gathered in a fixed order.
 - Decoders: unit tests on small synthetic records, and a local test that decodes RTKLIB's public receiver
   sample logs (BSD-2-Clause, not copied here). Point `GEOM_TEST_DATA_DIR` at a folder holding them in
   `rcv_samples/`; without it the test is skipped.
+- Real data against published coordinates: `geomaticist-gnss-cli/tests/cors_validation.rs` solves the NOAA
+  CORS files in `data/cors` and `data/validation`; the `validation` crate (`cors-study`) runs the worldwide
+  CORS study of [VALIDATION.md](VALIDATION.md) on data you download.
 
 ## Build and CI
 

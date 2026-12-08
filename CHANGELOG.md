@@ -4,6 +4,15 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Validation: `docs/VALIDATION.md` with results against NGS published coordinates, a worldwide CORS study
+  that anyone can rerun, and a timing comparison with RTKLIB. A CI test solves three NOAA CORS baselines
+  (65 m, 27 km, 119 km) and PPP at three stations and checks them against NGS coordinates
+  (`data/validation`).
+- Fixed: a gzipped ANTEX file (`--antex file.atx.gz`) was read as empty, so no antenna was corrected; it is
+  now unpacked.
+
 ## 0.1.0 - 2026-11-16
 
 First public release.

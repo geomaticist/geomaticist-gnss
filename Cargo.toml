@@ -10,6 +10,7 @@ members = [
     "crates/geomaticist-gnss-events",
     "crates/geomaticist-gnss-cli",
     "crates/geomaticist-gnss-py",
+    "validation",
     "xtask",
 ]
 
