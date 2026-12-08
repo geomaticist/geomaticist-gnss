@@ -28,9 +28,8 @@ log to a baseline or a camera position, in one permissively licensed library.
   covariance meant to be realistic rather than optimistic; PPK with camera events and stop-and-go
   occupations; output that office software and RTKLIB tools already read.
 - **Fast.** A one-hour baseline from the sample data below solves in a few hundredths of a second, and a
-  full day of 30 s data (2788 epochs, 200 ambiguities) in about a second on a desktop PC. In our own
-  side-by-side runs it finished well ahead of the commercial office software we compared it with. Those
-  comparisons are not published here, so try it on your own data.
+  full day of 30 s data (2788 epochs, 200 ambiguities) in about a second on a desktop PC; on the same files
+  it is two to three times faster than RTKLIB's `rnx2rtkp` ([docs/VALIDATION.md](docs/VALIDATION.md#4-speed-and-rtklib)).
 - **Parallel, and repeatable.** The heavy steps (normal-equation assembly, per-satellite preparation and
   cycle-slip detection, the forward and backward passes of a kinematic solution) run on all cores, arranged
   so that the numbers are the same bit for bit whatever the thread count. Several baselines can share one
@@ -78,6 +77,7 @@ left uncorrected and the result says so.
 - [docs/CLI.md](docs/CLI.md): every command of `gnss`, with its options and outputs
 - [docs/PPK.md](docs/PPK.md): kinematic processing and events (inputs, outputs, options, method, limits)
 - [docs/PPK_API.md](docs/PPK_API.md): the kinematic library entry points for programs that call the engine
+- [docs/VALIDATION.md](docs/VALIDATION.md): results against published coordinates, speed against RTKLIB, how to rerun
 - [docs/ARCH.md](docs/ARCH.md): the crates, how they depend on each other, how to build and test
 - API documentation: `cargo doc --no-deps --open`
 
@@ -98,10 +98,23 @@ The Python bindings (`crates/geomaticist-gnss-py`) build with maturin into a whe
 
 ## Status
 
-Under development; interfaces may still change. The static baseline and PPP solvers were validated against
-reference results that are not published here. The tests in this repository run on simulated data generated
-by the engine itself and on small synthetic files, so they run anywhere; the decoders also have tests that
-run on your own receiver logs when you point an environment variable at them (see docs/ARCH.md).
+Under development; interfaces may still change.
+
+The static solvers are checked against published coordinates, and [docs/VALIDATION.md](docs/VALIDATION.md)
+has the method, the results and the commands to rerun them:
+
+- **In every CI run:** three NOAA CORS baselines (65 m, 27 km, 119 km) agree with the NGS published
+  coordinates to within 2.7 mm horizontally and 10.7 mm in height; static PPP at the same stations to within
+  11 mm horizontally.
+- **Worldwide CORS study:** 3,054 baselines, 76 stations in 8 regions, 0.01–89 km, 1–24 h sessions at solar
+  minimum, solar maximum and in a geomagnetic storm. The median error is 4.8 mm horizontal and 10.5 mm up,
+  and 96 % of the solutions are fixed.
+- **Private testing**, summarised in aggregate: parity with an earlier implementation (97 cases), production
+  survey jobs checked against OPUS-S, and receiver decoders compared with the makers' converters.
+
+The other tests run on simulated data and small synthetic files, so they run anywhere. The decoders also
+have tests that run on your own receiver logs when you point an environment variable at them (see
+docs/ARCH.md).
 
 ## Licence
 

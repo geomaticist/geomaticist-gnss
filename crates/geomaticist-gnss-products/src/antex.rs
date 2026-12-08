@@ -278,8 +278,18 @@ pub struct Antex {
 impl Antex {
     /// Reads the file.
     pub fn open(path: &Path) -> Result<Self, ProductError> {
-        let raw =
-            std::fs::read(path).map_err(|e| ProductError(format!("{}: {e}", path.display())))?;
+        let err = |e: std::io::Error| ProductError(format!("{}: {e}", path.display()));
+        let mut raw = std::fs::read(path).map_err(err)?;
+        // gzip, recognised by its magic bytes; a plain file is kept byte for byte
+        if raw.starts_with(&[0x1f, 0x8b]) {
+            let mut out = Vec::with_capacity(raw.len() * 4);
+            std::io::Read::read_to_end(
+                &mut flate2::read::MultiGzDecoder::new(raw.as_slice()),
+                &mut out,
+            )
+            .map_err(err)?;
+            raw = out;
+        }
         Ok(Self::from_bytes(raw))
     }
 
@@ -497,6 +507,21 @@ TEST1           NONE                                        TYPE / SERIAL NO
    G01                                                      END OF FREQUENCY
                                                             END OF ANTENNA
 ";
+
+    #[test]
+    fn opens_a_gzipped_file() {
+        use std::io::Write as _;
+        let path = std::env::temp_dir().join(format!("antex_gz_{}.atx.gz", std::process::id()));
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(ATX.as_bytes()).unwrap();
+        std::fs::write(&path, gz.finish().unwrap()).unwrap();
+        let a = Antex::open(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            a.unwrap().types().into_iter().collect::<Vec<_>>(),
+            vec!["TEST1           NONE"]
+        );
+    }
 
     #[test]
     fn parses_and_corrects() {
