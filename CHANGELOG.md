@@ -10,6 +10,11 @@ All notable changes to this project are listed here. The format follows
   that anyone can rerun, and a timing comparison with RTKLIB. A CI test solves three NOAA CORS baselines
   (65 m, 27 km, 119 km) and PPP at three stations and checks them against NGS coordinates
   (`data/validation`).
+- Fixed: a T04 whose header already held the setup's antenna height could get a wrong one. The decoder
+  reduced the point record's measured height by the method byte of the setup record, which is not always
+  the method the height was entered with (a height to the bottom of the quick release was reduced as one
+  to the lever of the extension, 0.146 m too high). The header's height now stands whenever one
+  measure-up method takes the measured height to it.
 - Fixed: a gzipped ANTEX file (`--antex file.atx.gz`) was read as empty, so no antenna was corrected; it is
   now unpacked.
 

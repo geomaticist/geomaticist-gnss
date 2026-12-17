@@ -8,7 +8,10 @@
 //! - type 0x1e sub 0x01: serial, model, firmware as big-endian u16 x100 (0x026d = 621 -> "6.21").
 //! - type 0x16 sub 0x07: antenna setup (215 bytes): BE doubles lat, lon (semicircles), height (m) of the
 //!   reference position, then the measured antenna height (m) at +27; measure-up method index at +53; start /
-//!   end minute of day at +69 / +71. One is written when logging starts and one when it ends.
+//!   end minute of day at +69 / +71. One is written when logging starts and one when it ends. The method
+//!   byte is not always the method the height was entered with (seen: 2, the lever of the extension, on a
+//!   height entered to the bottom of the quick release), so it only decides when no method takes the
+//!   measured height to the header's AntennaArpHeight.
 //! - rec35 sub 2: first position fix (lat raw/2^40 deg, lon raw/2^39 deg, hgt raw/2^12 m) -> APPROX POSITION.
 
 use std::collections::{BTreeMap, HashMap};
@@ -175,6 +178,16 @@ pub fn scan_setups(buf: &[u8]) -> Vec<Setup> {
 /// height too, and it wins when the setup record agrees with it.
 pub fn reconcile_height(h: &mut HeaderInfo) {
     h.header_arp_height = Some(h.antenna_height_arp);
+    // the header's own height first: when one measure-up method takes the log's measured height to it, the
+    // header has this setup, whatever the setup record's method byte says
+    let measured = h.point_height.or(h.setups.last().map(|s| s.height));
+    if let (Some(m), Some(code)) = (measured, h.antenna_code)
+        && let Some(method) = header_method(code, m, h.antenna_height_arp)
+    {
+        h.setup_height = Some(m);
+        h.setup_method = Some(method);
+        return;
+    }
     let mut point_note = String::new();
     if let (Some(ph), Some(last), Some(code)) =
         (h.point_height, h.setups.last().copied(), h.antenna_code)
@@ -229,6 +242,18 @@ pub fn reconcile_height(h: &mut HeaderInfo) {
             h.height_note.push_str(&point_note);
         }
     }
+}
+
+/// The measure-up method of antenna `code` that takes the measured height to within a millimetre of the
+/// header's ARP height, if one does. The methods' offsets differ by centimetres, so at most one fits.
+fn header_method(code: i64, measured: f64, header_arp: f64) -> Option<u8> {
+    let (_, ms) = antenna_lib::measure_methods(code)?;
+    (0..ms.len()).find_map(|i| {
+        let (arp, _) = antenna_lib::reduce_height(code, i, measured)?;
+        ((arp - header_arp).abs() < 0.001)
+            .then(|| u8::try_from(i).ok())
+            .flatten()
+    })
 }
 
 /// The setup record written at the end of logging, its height read in its measure-up method's units.
@@ -421,6 +446,58 @@ mod tests {
         assert_eq!(point_record_height(&b), Some(1.5));
         b[51..67].copy_from_slice(b"1.8000V123      ");
         assert_eq!(point_record_height(&b), None);
+    }
+
+    fn setup(height: f64, method: u8) -> Setup {
+        Setup {
+            lat: 60.0,
+            lon: -145.0,
+            h: 20.0,
+            height,
+            method,
+            start_min: 1295,
+            end_min: 1322,
+        }
+    }
+
+    /// An R12i (code 610) header with this ARP height, a point record's height and the log's two setup
+    /// records (the first holds the height at the phase center), reconciled.
+    fn reconciled(header_arp: f64, apc: f64, point: f64, method: u8) -> HeaderInfo {
+        let mut h = HeaderInfo {
+            antenna_code: Some(610),
+            antenna_height_arp: header_arp,
+            point_height: Some(point),
+            setups: vec![setup(apc, method), setup(point, method)],
+            ..HeaderInfo::default()
+        };
+        reconcile_height(&mut h);
+        h
+    }
+
+    #[test]
+    fn a_header_height_one_method_reproduces_stands() {
+        // 2.0001 m to the bottom of the quick release: the header has 2.050 m to the ARP. The setup record's
+        // method byte says 2 (the lever of the extension), which would make it 2.1965 m
+        let h = reconciled(2.05, 2.179_32, 2.000_101_1, 2);
+        assert!((h.antenna_height_arp - 2.05).abs() < 1e-9, "{h:?}");
+        assert_eq!(h.setup_method, Some(1));
+        assert_eq!(h.setup_height, Some(2.000_101_1));
+        assert!(h.height_note.is_empty(), "{}", h.height_note);
+    }
+
+    #[test]
+    fn a_header_height_of_the_levers_method_stands() {
+        let h = reconciled(1.725_386, 1.854_706, 1.530_099_2, 2);
+        assert!((h.antenna_height_arp - 1.725_386).abs() < 1e-9, "{h:?}");
+        assert_eq!(h.setup_method, Some(2));
+        assert!(h.height_note.is_empty(), "{}", h.height_note);
+    }
+
+    #[test]
+    fn a_header_height_no_method_reproduces_is_from_an_earlier_setup() {
+        let h = reconciled(1.8, 1.854_706, 1.530_099_2, 2);
+        assert!((h.antenna_height_arp - 1.725_386).abs() < 5e-4, "{h:?}");
+        assert!(h.height_note.contains("earlier setup"), "{}", h.height_note);
     }
 
     #[test]
