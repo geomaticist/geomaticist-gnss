@@ -2420,6 +2420,53 @@ pub fn finish(
             fix_info.insert("glo_check".into(), Value::Object(chk));
         }
     }
+    // a short line the usual fix did not pass: the phase-only search (broken arcs, code metres off)
+    if opts.fix
+        && opts.short_km > 0.0
+        && status_of(&fix_info) != "fixed"
+        && norm3(sub3([x[0], x[1], x[2]], base_xyz)) <= 1000.0 * opts.short_km
+    {
+        let (found, mut short) = crate::shortline::search(ctx, &x, &re0);
+        if let Some(f) = found {
+            let usual = pick(&fix_info, &["status", "mode", "nl", "wl", "ratio", "why"]);
+            notes.push(format!(
+                "fixed by the short-line search (phases only; the usual fix: {}): agreement {} against {} for the next position, {} of {} phases within 0.15 cycles, {} m from the float solution",
+                {
+                    let w = why_of(&fix_info);
+                    if w.is_empty() { status_of(&fix_info) } else { w }
+                },
+                short.get("q").and_then(Value::as_f64).unwrap_or(0.0),
+                short.get("q_next").and_then(Value::as_f64).unwrap_or(0.0),
+                short.get("phases").and_then(Value::as_array).and_then(|a| a[0].as_u64()).unwrap_or(0),
+                short.get("phases").and_then(Value::as_array).and_then(|a| a[1].as_u64()).unwrap_or(0),
+                round_to(
+                    norm3(sub3(f.xyz, [x[0], x[1], x[2]])),
+                    2
+                ),
+            ));
+            let mut fi = Map::new();
+            fi.insert("status".into(), Value::String("fixed".into()));
+            fi.insert("mode".into(), Value::String("short-line search".into()));
+            fi.insert("ratio".into(), Value::Null);
+            fi.insert(
+                "nl".into(),
+                Value::Array(vec![
+                    short.get("sats").cloned().unwrap_or(Value::from(0)),
+                    Value::from(ctx.sysc.iter().filter(|s| **s != 'R').count()),
+                ]),
+            );
+            short.remove("status");
+            fi.insert("short".into(), Value::Object(short));
+            fi.insert("usual".into(), usual);
+            fix_info = fi;
+            x_out = x.clone();
+            x_out[..3].copy_from_slice(&f.xyz);
+            cov_out = crate::shortline::cov_dmat(&f.cov);
+            s0_out = f.s0;
+        } else {
+            fix_info.insert("short".into(), Value::Object(short));
+        }
+    }
     if opts.fix && ctx.sysc.contains(&'R') {
         fix_info.insert("glo".into(), Value::String(glo_why.to_owned()));
         notes.push(glo_why.to_owned());

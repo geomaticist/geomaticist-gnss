@@ -112,6 +112,11 @@ deviations, baseline length, phase RMS, rejected observations, the ratio of the 
 (antennas not found, systems left out, why a fix was refused). A receiver that moved during the session is
 refused: use `gnss ppk`.
 
+A line up to 3 km (`short_km`) whose usual fix does not pass gets the short-line search: the position
+where the phases of every epoch agree in their fractional cycle, found without code or arcs. It is what
+fixes a rover under trees. Its result reads `Fixed` with the note `fixed by the short-line search`;
+when it refuses, the JSON's `fix.short.why` says what was missing.
+
 ## `gnss ppp OBS --sp3 FILE...`
 
 Precise point positioning of one receiver with an analysis centre's products.
