@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "geomaticist-gnss-core",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-decoders"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bzip2-rs",
  "flate2",
@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "faer",
  "geomaticist-gnss-core",
@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-events"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geomaticist-gnss-core",
  "geomaticist-gnss-rinex",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-ppp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "geomaticist-gnss-core",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-products"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "geomaticist-gnss-core",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geomaticist-gnss-core",
  "geomaticist-gnss-decoders",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-rinex"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "geomaticist-gnss-core",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "geomaticist-gnss-validation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geomaticist-gnss-core",
  "geomaticist-gnss-engine",
@@ -1793,7 +1793,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cargo_metadata",
 ]
