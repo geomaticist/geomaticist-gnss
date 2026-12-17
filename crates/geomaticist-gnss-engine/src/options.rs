@@ -302,6 +302,23 @@ pub struct Options {
     pub exclude: Vec<Sat>,
     pub epoch_tol: f64,
     pub half_var: f64,
+    /// Lines up to this long (km) get the short-line search when the usual fix does not pass; 0: never.
+    pub short_km: f64,
+    /// The search's half-width around the float position, m.
+    pub short_box: f64,
+    /// The least agreement (0 to 1) of the phases at the position found.
+    pub short_q_min: f64,
+    /// The least lead of that agreement over the next candidate position's.
+    pub short_margin: f64,
+    /// The least share of the phases within 0.15 cycles of a whole cycle.
+    pub short_share_min: f64,
+    /// The least number of satellites in it.
+    pub short_sats_min: usize,
+    /// Set by the solve itself, not an option to give: the rover ARP (ECEF, m) a first pass with every
+    /// system found, around which the short-line search of this pass works.
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub short_seed: Option<[f64; 3]>,
     pub debug: bool,
     pub debug_dir: Option<String>,
     /// The compatibility flags (absent from older saved options).
@@ -424,6 +441,13 @@ impl Default for Options {
             exclude: Vec::new(),
             epoch_tol: 0.01,
             half_var: 0.01,
+            short_km: 3.0,
+            short_box: 2.5,
+            short_q_min: 0.3,
+            short_margin: 0.04,
+            short_share_min: 0.6,
+            short_sats_min: 7,
+            short_seed: None,
             debug: false,
             debug_dir: None,
             compat: Compat::default(),

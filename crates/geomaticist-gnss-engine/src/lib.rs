@@ -8,6 +8,7 @@
 //! - [`slips`]
 //! - [`dd`]
 //! - [`ambiguity`]
+//! - [`shortline`] (the phase-only search for short lines with broken arcs)
 //! - [`options`], [`solve`] (the staged solver), [`stages`]
 //! - [`dump`]
 //!
@@ -74,6 +75,7 @@ pub mod nputil;
 pub mod options;
 pub mod orbits;
 pub mod ppk;
+pub mod shortline;
 pub mod slips;
 pub mod solve;
 pub mod stages;

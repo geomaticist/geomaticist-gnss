@@ -561,6 +561,9 @@ pub fn spp(
 
 /// A single-point solution moved more than this from the session's median (m) counts as a move.
 pub const MOVING_M: f64 = 25.0;
+/// A single-point solution is also not a move within this many of its own σ (from its code residuals):
+/// under trees the codes put a static receiver tens of metres off for minutes, and say so in their residuals.
+pub const MOVING_SIGMAS: f64 = 4.0;
 /// The share of sampled epochs that must lie farther than [`MOVING_M`] for the receiver to have moved.
 pub const MOVING_SHARE: f64 = 0.2;
 
@@ -569,7 +572,7 @@ pub const MOVING_SHARE: f64 = 0.2;
 pub struct Wander {
     /// Epochs sampled with a solution.
     pub n: usize,
-    /// Share of them farther than [`MOVING_M`] from the median position.
+    /// Share of them farther than [`MOVING_M`] (and [`MOVING_SIGMAS`] of their own σ) from the median position.
     pub share_far: f64,
     /// The largest distance from the median, m.
     pub max_m: f64,
@@ -584,8 +587,8 @@ impl Wander {
 }
 
 /// Code-only positions of up to ~150 epochs spread over the session, and how far they lie from their median
-/// (`None`: too few solutions to tell). A static receiver's stay within a few metres; a rover carried between
-/// points spreads over the distance it walked. Cheap (well under a second), so a moving log is refused before
+/// (`None`: too few solutions to tell). A static receiver's stay within a few metres, or within their own
+/// uncertainty when its codes are poor; a rover carried between points spreads over the distance it walked. Cheap (well under a second), so a moving log is refused before
 /// the solver spends minutes on it.
 #[must_use]
 pub fn wander(
@@ -595,10 +598,8 @@ pub fn wander(
     fcn: &BTreeMap<Sat, i32>,
 ) -> Option<Wander> {
     let every = (st.t.len() / 150).max(1);
-    let out: Vec<[f64; 3]> = spp_track(st, orb, systems, fcn, every)
-        .into_iter()
-        .map(|x| x.1)
-        .collect();
+    let track = spp_track_with(st, orb, systems, fcn, every, true);
+    let out: Vec<[f64; 3]> = track.iter().map(|x| x.1).collect();
     if out.len() < 10 {
         return None;
     }
@@ -608,7 +609,11 @@ pub fn wander(
         median(&out.iter().map(|x| x[2]).collect::<Vec<_>>()),
     ];
     let d: Vec<f64> = out.iter().map(|x| norm3(sub3(*x, m))).collect();
-    let far = d.iter().filter(|v| **v > MOVING_M).count();
+    let far = d
+        .iter()
+        .zip(&track)
+        .filter(|(v, x)| **v > MOVING_M.max(MOVING_SIGMAS * x.2))
+        .count();
     Some(Wander {
         n: d.len(),
         share_far: far as f64 / d.len() as f64,
@@ -625,6 +630,26 @@ pub fn spp_track(
     fcn: &BTreeMap<Sat, i32>,
     every: usize,
 ) -> Vec<(usize, [f64; 3])> {
+    spp_track_with(st, orb, systems, fcn, every, false)
+        .into_iter()
+        .map(|x| (x.0, x.1))
+        .collect()
+}
+
+/// A code residual over this (m) is an outlier to the robust epoch solution.
+const SPP_OUTLIER_M: f64 = 15.0;
+
+/// [`spp_track`] with each position's σ (m, from its code residuals; 0 without a code to spare).
+/// `robust`: an epoch's worst code is left out while it is over [`SPP_OUTLIER_M`] from the solution and
+/// two codes more than unknowns remain (codes tens of metres off under trees are not the receiver moving).
+fn spp_track_with(
+    st: &StationObs,
+    orb: &Orbits,
+    systems: &str,
+    fcn: &BTreeMap<Sat, i32>,
+    every: usize,
+    robust: bool,
+) -> Vec<(usize, [f64; 3], f64)> {
     let sats: Vec<Sat> = st
         .sats
         .keys()
@@ -672,62 +697,98 @@ pub fn spp_track(
         .iter()
         .map(|s| "GRECJ".find(s.sys.letter()).unwrap_or(0))
         .collect();
-    let mut out: Vec<(usize, [f64; 3])> = Vec::new();
+    let mut out: Vec<(usize, [f64; 3], f64)> = Vec::new();
     let x0 = if norm3(st.approx) > 6e6 {
         st.approx
     } else {
         [0.0; 3]
     };
     for k in 0..n {
-        let m: Vec<usize> = (0..sats.len()).filter(|&j| p[k][j].is_finite()).collect();
+        let mut m: Vec<usize> = (0..sats.len()).filter(|&j| p[k][j].is_finite()).collect();
         if m.len() < 6 {
             continue;
         }
-        let mut xk = [0.0; 8];
-        xk[..3].copy_from_slice(&x0);
-        let mut v = vec![0.0; m.len()];
-        for _ in 0..8 {
-            let mut hrows: Vec<Vec<f64>> = Vec::with_capacity(m.len());
-            for (r, &j) in m.iter().enumerate() {
-                let (rho, e) = geometry(xs[k][j], [xk[0], xk[1], xk[2]]);
-                let mut row = vec![0.0; 8];
-                row[0] = -e[0];
-                row[1] = -e[1];
-                row[2] = -e[2];
-                row[3 + sysi[j]] = 1.0;
-                v[r] = p[k][j] - (rho + xk[3 + sysi[j]]);
-                hrows.push(row);
-            }
-            let used: Vec<usize> = (3..8)
-                .filter(|&c| hrows.iter().any(|r| r[c] != 0.0))
-                .collect();
-            let cols_u: Vec<usize> = (0..3).chain(used.iter().copied()).collect();
-            // least squares by normal equations
-            let nu = cols_u.len();
-            let mut nmat = DMat::zeros(nu);
-            let mut bvec = vec![0.0; nu];
-            for (r, row) in hrows.iter().enumerate() {
-                for (a, &ca) in cols_u.iter().enumerate() {
-                    bvec[a] += row[ca] * v[r];
-                    for (b, &cb) in cols_u.iter().enumerate() {
-                        nmat.add(a, b, row[ca] * row[cb]);
-                    }
+        let (mut xk, mut v, mut nu, mut qp) = spp_epoch(&m, &p[k], &xs[k], &sysi, x0);
+        if robust {
+            while m.len() > nu + 2 {
+                let worst = argmax(&v.iter().map(|x| x.abs()).collect::<Vec<_>>());
+                if v[worst].abs() <= SPP_OUTLIER_M {
+                    break;
                 }
-            }
-            let Some(dx) = nmat.solve(&bvec) else { break };
-            for (a, &ca) in cols_u.iter().enumerate() {
-                xk[ca] += dx[a];
-            }
-            if norm3([dx[0], dx[1], dx[2]]) < 1e-3 {
-                break;
+                m.remove(worst);
+                (xk, v, nu, qp) = spp_epoch(&m, &p[k], &xs[k], &sysi, x0);
             }
         }
         let rms = (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
         if rms < 30.0 {
-            out.push((idx[k], [xk[0], xk[1], xk[2]]));
+            let dof = v.len().saturating_sub(nu);
+            let sigma = if dof > 0 {
+                (qp * v.iter().map(|x| x * x).sum::<f64>() / dof as f64).sqrt()
+            } else {
+                // no code to spare: nothing to judge the position by but its distance
+                0.0
+            };
+            out.push((idx[k], [xk[0], xk[1], xk[2]], sigma));
         }
     }
     out
+}
+
+/// One epoch's code-only solution from the satellites `m`: the unknowns (position, then a clock per
+/// system), the code residuals in `m`'s order, the number of unknowns solved, and the position's share
+/// of the inverse normal matrix (its trace: PDOP²).
+fn spp_epoch(
+    m: &[usize],
+    p: &[f64],
+    xs: &[[f64; 3]],
+    sysi: &[usize],
+    x0: [f64; 3],
+) -> ([f64; 8], Vec<f64>, usize, f64) {
+    let mut xk = [0.0; 8];
+    let mut qp = f64::INFINITY;
+    xk[..3].copy_from_slice(&x0);
+    let mut v = vec![0.0; m.len()];
+    let mut nu = 3;
+    for _ in 0..8 {
+        let mut hrows: Vec<Vec<f64>> = Vec::with_capacity(m.len());
+        for (r, &j) in m.iter().enumerate() {
+            let (rho, e) = geometry(xs[j], [xk[0], xk[1], xk[2]]);
+            let mut row = vec![0.0; 8];
+            row[0] = -e[0];
+            row[1] = -e[1];
+            row[2] = -e[2];
+            row[3 + sysi[j]] = 1.0;
+            v[r] = p[j] - (rho + xk[3 + sysi[j]]);
+            hrows.push(row);
+        }
+        let used: Vec<usize> = (3..8)
+            .filter(|&c| hrows.iter().any(|r| r[c] != 0.0))
+            .collect();
+        let cols_u: Vec<usize> = (0..3).chain(used.iter().copied()).collect();
+        // least squares by normal equations
+        nu = cols_u.len();
+        let mut nmat = DMat::zeros(nu);
+        let mut bvec = vec![0.0; nu];
+        for (r, row) in hrows.iter().enumerate() {
+            for (a, &ca) in cols_u.iter().enumerate() {
+                bvec[a] += row[ca] * v[r];
+                for (b, &cb) in cols_u.iter().enumerate() {
+                    nmat.add(a, b, row[ca] * row[cb]);
+                }
+            }
+        }
+        let Some(dx) = nmat.solve(&bvec) else { break };
+        qp = nmat
+            .inverse()
+            .map_or(f64::INFINITY, |q| q.at(0, 0) + q.at(1, 1) + q.at(2, 2));
+        for (a, &ca) in cols_u.iter().enumerate() {
+            xk[ca] += dx[a];
+        }
+        if norm3([dx[0], dx[1], dx[2]]) < 1e-3 {
+            break;
+        }
+    }
+    (xk, v, nu, qp)
 }
 
 /// Phase observations to drop: steps over `phase_gross` in an arc's SD phase less the model, with the
@@ -2319,6 +2380,91 @@ pub fn solve(
     rover_xyz0: Option<[f64; 3]>,
     tropo: &TropoInputs,
 ) -> Result<(StaticResult, Stages), EngineError> {
+    let first = solve_once(
+        base,
+        rover,
+        orb,
+        base_xyz,
+        opts_in,
+        antex.as_deref_mut(),
+        fcn,
+        rover_xyz0,
+        tropo,
+    )?;
+    if !search_needs_every_system(&first.0, opts_in) {
+        return Ok(first);
+    }
+    // Systems the antenna calibrations do not cover at both ends were left out, and the short-line search
+    // did not pass on the rest. Which position the phases agree on does not hang on millimetres of phase
+    // center: find it with every system, then compute it with the calibrated ones alone.
+    let mut every = opts_in.clone();
+    every.cal_rule = "search".into();
+    let Ok((found, _)) = solve_once(
+        base,
+        rover,
+        orb,
+        base_xyz,
+        &every,
+        antex.as_deref_mut(),
+        fcn,
+        rover_xyz0,
+        tropo,
+    ) else {
+        return Ok(first);
+    };
+    if found.fix.get("mode").and_then(serde_json::Value::as_str) != Some("short-line search") {
+        return Ok(first);
+    }
+    let mut seeded = opts_in.clone();
+    seeded.short_seed = Some(found.rover_xyz);
+    match solve_once(
+        base, rover, orb, base_xyz, &seeded, antex, fcn, rover_xyz0, tropo,
+    ) {
+        Ok((mut r, st)) if r.fixed => {
+            if let Some(serde_json::Value::Object(short)) = r.fix.get_mut("short") {
+                short.insert(
+                    "found_with".into(),
+                    found.fix.get("short").cloned().unwrap_or_default(),
+                );
+            }
+            Ok((r, st))
+        }
+        _ => Ok(first),
+    }
+}
+
+/// The first pass left systems out for want of antenna calibrations and its short-line search refused:
+/// the case for finding the position with every system.
+fn search_needs_every_system(r: &StaticResult, opts: &Options) -> bool {
+    !r.fixed
+        && opts.fix
+        && opts.short_km > 0.0
+        && opts.cal_rule == "own"
+        && opts.short_seed.is_none()
+        && r.fix
+            .get("short")
+            .and_then(|s| s.get("status"))
+            .and_then(serde_json::Value::as_str)
+            == Some("refused")
+        && r.notes.iter().any(|n| n.contains(CAL_LEFT_OUT))
+}
+
+/// The note of systems left out by `cal_rule` "own".
+const CAL_LEFT_OUT: &str = "left out: no receiver calibration of their frequencies at both ends";
+
+/// One pass of [`solve`].
+#[allow(clippy::too_many_arguments)]
+fn solve_once(
+    base: &StationObs,
+    rover: &StationObs,
+    orb: &Orbits,
+    base_xyz: [f64; 3],
+    opts_in: &Options,
+    mut antex: Option<&mut Antex>,
+    fcn: &BTreeMap<Sat, i32>,
+    rover_xyz0: Option<[f64; 3]>,
+    tropo: &TropoInputs,
+) -> Result<(StaticResult, Stages), EngineError> {
     let t_start = Instant::now();
     let mut opts = opts_in.clone();
     let mut notes: Vec<String> = Vec::new();
@@ -2563,8 +2709,12 @@ pub fn solve(
         if !out_sys.is_empty() {
             cols.retain(|c| !out_sys.contains(&c.sys.letter()));
             notes.push(format!(
-                "{} left out: no receiver calibration of their frequencies at both ends (cal_rule own)",
-                out_sys.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                "{} {CAL_LEFT_OUT} (cal_rule own)",
+                out_sys
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         if cols.is_empty() {
@@ -3483,6 +3633,85 @@ mod tests {
         assert!(w.n >= 100);
         assert!(w.max_m < 0.01, "{w:?}");
         assert!(!w.moved());
+    }
+
+    #[test]
+    fn codes_far_off_under_trees_are_not_movement() {
+        // a static receiver; on four epochs in ten one satellite's codes are 80 m long (a reflection)
+        let x0 = [4_395_000.0, 618_000.0, 4_566_000.0];
+        let (mut st, orb) = walker(&|_| x0);
+        for (n, sigs) in st.sats.values_mut().enumerate() {
+            for sig in sigs.values_mut().filter(|s| s.key.kind == 'C') {
+                for (k, v) in sig.values.iter_mut().enumerate() {
+                    if k % 10 < 4 && (k / 10) % 8 == n {
+                        *v += 80.0;
+                    }
+                }
+            }
+        }
+        // the plain track is thrown tens of metres by them
+        let plain = spp_track(&st, &orb, "G", &BTreeMap::new(), 1);
+        let far = plain
+            .iter()
+            .filter(|p| norm3(sub3(p.1, x0)) > MOVING_M)
+            .count();
+        assert!(far * 5 > plain.len(), "{far} of {}", plain.len());
+        let w = wander(&st, &orb, "G", &BTreeMap::new()).unwrap_or(Wander {
+            n: 0,
+            share_far: 1.0,
+            max_m: 1e9,
+        });
+        assert!(w.n >= 100);
+        assert!(!w.moved(), "{w:?}");
+        assert!(w.max_m < 0.01, "{w:?}");
+    }
+
+    /// Every satellite's codes off by up to `amp` metres, a new value every ten epochs.
+    fn poor_codes(st: &mut StationObs, amp: f64) {
+        for (n, sigs) in st.sats.values_mut().enumerate() {
+            for sig in sigs.values_mut().filter(|s| s.key.kind == 'C') {
+                for (k, v) in sig.values.iter_mut().enumerate() {
+                    let mut z =
+                        ((n as u64 + 1) * 1000 + k as u64 / 10).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    z ^= z >> 29;
+                    *v += amp * ((z % 1000) as f64 / 500.0 - 1.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn poor_codes_on_every_satellite_are_not_movement() {
+        let x0 = [4_395_000.0, 618_000.0, 4_566_000.0];
+        let (mut st, orb) = walker(&|_| x0);
+        poor_codes(&mut st, 14.0);
+        // the positions do lie far from their median ...
+        let plain = spp_track(&st, &orb, "G", &BTreeMap::new(), 2);
+        let far = plain
+            .iter()
+            .filter(|p| norm3(sub3(p.1, x0)) > MOVING_M)
+            .count();
+        assert!(far * 5 > plain.len(), "{far} of {}", plain.len());
+        // ... but no farther than their own residuals allow
+        let w = wander(&st, &orb, "G", &BTreeMap::new()).unwrap_or(Wander {
+            n: 0,
+            share_far: 1.0,
+            max_m: 1e9,
+        });
+        assert!(w.n >= 100 && w.max_m > MOVING_M, "{w:?}");
+        assert!(!w.moved(), "{w:?}");
+    }
+
+    #[test]
+    fn a_walking_receiver_with_poor_codes_has_moved() {
+        let (mut st, orb) = walker(&|k| [4_395_000.0 + 2.0 * k, 618_000.0, 4_566_000.0]);
+        poor_codes(&mut st, 14.0);
+        let w = wander(&st, &orb, "G", &BTreeMap::new()).unwrap_or(Wander {
+            n: 0,
+            share_far: 0.0,
+            max_m: 0.0,
+        });
+        assert!(w.moved(), "{w:?}");
     }
 
     #[test]
