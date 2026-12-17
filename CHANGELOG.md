@@ -12,6 +12,8 @@ All notable changes to this project are listed here. The format follows
   (`data/validation`).
 - Fixed: a gzipped ANTEX file (`--antex file.atx.gz`) was read as empty, so no antenna was corrected; it is
   now unpacked.
+- Static baselines: a receiver whose codes are tens of metres off (under trees) is no longer refused as
+  having moved during the session.
 
 ## 0.1.0 - 2026-11-16
 
