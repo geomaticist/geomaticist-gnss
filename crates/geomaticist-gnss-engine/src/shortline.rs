@@ -21,8 +21,10 @@
 //!
 //! No code, no arcs and no ionosphere: the line must be short (`Options::short_km`). GLONASS is left out
 //! (its satellites do not share a wavelength, so they do not share the clock term in cycles). With few
-//! satellites the search refuses more often than it fixes: seven is the least it takes, and it is at its
-//! best with every system the antennas at both ends are calibrated for.
+//! satellites the search refuses more often than it fixes: seven is the least it takes. So when systems
+//! were left out for want of antenna calibrations at both ends and the rest do not pass, the solve runs
+//! the search with every system (which position the phases agree on does not hang on millimetres of phase
+//! center) and then computes that position from the calibrated systems alone (`Options::short_seed`).
 
 use std::collections::BTreeSet;
 
@@ -510,6 +512,10 @@ pub fn search(
         return refuse(info, format!("{} groups of phases", band.groups.len()));
     }
 
+    if let Some(seed) = opts.short_seed {
+        return seeded(&band, x, re, seed, info, &opts);
+    }
+
     // 1. the wide lanes on a coarse grid around the float position, and around the code-only position
     // too when that is elsewhere (broken arcs can leave the float metres off, and the codes' mean closer)
     let half = opts.short_box.max(0.5);
@@ -684,6 +690,75 @@ pub fn search(
     info.insert("status".into(), Value::String("fixed".into()));
     let rt = mat3_t(re);
     let cov = mat3_mul(&mat3_mul(&rt, &best.cov), re);
+    let off = mat3t_vec(re, best.d);
+    (
+        Some(ShortFix {
+            xyz: [x[0] + off[0], x[1] + off[1], x[2] + off[2]],
+            cov,
+            s0: best.s0,
+        }),
+        info,
+    )
+}
+
+/// The least satellites of a seeded pass (the position was found and validated with more).
+const SEED_SATS: usize = 5;
+
+/// The search of a pass that was given the position (`Options::short_seed`: found and validated by a
+/// pass with every system): least squares from it on this pass's phases. It must hold there, within
+/// centimetres, with the usual share of the phases agreeing.
+fn seeded(
+    band: &Set,
+    x: &[f64],
+    re: &[[f64; 3]; 3],
+    seed: [f64; 3],
+    mut info: Map<String, Value>,
+    opts: &crate::options::Options,
+) -> (Option<ShortFix>, Map<String, Value>) {
+    let refuse = |mut info: Map<String, Value>, why: String| {
+        info.insert("status".into(), Value::String("refused".into()));
+        info.insert("why".into(), Value::String(why));
+        (None, info)
+    };
+    info.insert("seeded".into(), Value::Bool(true));
+    let d0 = mat3_vec(re, [seed[0] - x[0], seed[1] - x[1], seed[2] - x[2]]);
+    let near = |l: &Lsq| norm3([l.d[0] - d0[0], l.d[1] - d0[1], l.d[2] - d0[2]]) < 0.05;
+    let Some(best) = refine(band, d0).filter(near) else {
+        return refuse(
+            info,
+            "the position found with every system does not hold on the calibrated ones".into(),
+        );
+    };
+    let share = best.used as f64 / best.total.max(1) as f64;
+    info.insert("q".into(), jround(band.quality(&band.groups, best.d), 3));
+    info.insert(
+        "phases".into(),
+        Value::Array(vec![Value::from(best.used), Value::from(best.total)]),
+    );
+    info.insert("sats".into(), Value::from(best.sats.len()));
+    info.insert("rms_mm".into(), jround(1000.0 * best.rms_m, 1));
+    info.insert(
+        "from_float_m".into(),
+        Value::Array(best.d.iter().map(|v| jround(*v, 3)).collect()),
+    );
+    if share < opts.short_share_min {
+        return refuse(
+            info,
+            format!(
+                "{:.0} % of the phases within {NEAR} cycles (at least {:.0} %)",
+                100.0 * share,
+                100.0 * opts.short_share_min
+            ),
+        );
+    }
+    if best.sats.len() < SEED_SATS {
+        return refuse(
+            info,
+            format!("{} satellites (at least {SEED_SATS})", best.sats.len()),
+        );
+    }
+    info.insert("status".into(), Value::String("fixed".into()));
+    let cov = mat3_mul(&mat3_mul(&mat3_t(re), &best.cov), re);
     let off = mat3t_vec(re, best.d);
     (
         Some(ShortFix {

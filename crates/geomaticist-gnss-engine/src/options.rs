@@ -314,6 +314,11 @@ pub struct Options {
     pub short_share_min: f64,
     /// The least number of satellites in it.
     pub short_sats_min: usize,
+    /// Set by the solve itself, not an option to give: the rover ARP (ECEF, m) a first pass with every
+    /// system found, around which the short-line search of this pass works.
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub short_seed: Option<[f64; 3]>,
     pub debug: bool,
     pub debug_dir: Option<String>,
     /// The compatibility flags (absent from older saved options).
@@ -442,6 +447,7 @@ impl Default for Options {
             short_margin: 0.04,
             short_share_min: 0.6,
             short_sats_min: 7,
+            short_seed: None,
             debug: false,
             debug_dir: None,
             compat: Compat::default(),

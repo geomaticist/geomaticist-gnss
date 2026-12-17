@@ -2429,14 +2429,24 @@ pub fn finish(
         let (found, mut short) = crate::shortline::search(ctx, &x, &re0);
         if let Some(f) = found {
             let usual = pick(&fix_info, &["status", "mode", "nl", "wl", "ratio", "why"]);
+            if short.contains_key("seeded") {
+                notes.push(
+                    "the short-line search found the position with every system, and computed it \
+                     with the ones the antennas are calibrated for at both ends"
+                        .into(),
+                );
+            }
             notes.push(format!(
-                "fixed by the short-line search (phases only; the usual fix: {}): agreement {} against {} for the next position, {} of {} phases within 0.15 cycles, {} m from the float solution",
+                "fixed by the short-line search (phases only; the usual fix: {}): agreement {}{}, {} of {} phases within 0.15 cycles, {} m from the float solution",
                 {
                     let w = why_of(&fix_info);
                     if w.is_empty() { status_of(&fix_info) } else { w }
                 },
                 short.get("q").and_then(Value::as_f64).unwrap_or(0.0),
-                short.get("q_next").and_then(Value::as_f64).unwrap_or(0.0),
+                short
+                    .get("q_next")
+                    .and_then(Value::as_f64)
+                    .map_or_else(String::new, |v| format!(" against {v} for the next position")),
                 short.get("phases").and_then(Value::as_array).and_then(|a| a[0].as_u64()).unwrap_or(0),
                 short.get("phases").and_then(Value::as_array).and_then(|a| a[1].as_u64()).unwrap_or(0),
                 round_to(

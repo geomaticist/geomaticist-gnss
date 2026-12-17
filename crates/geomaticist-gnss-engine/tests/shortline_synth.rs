@@ -22,6 +22,7 @@ use geomaticist_gnss_engine::ppk::synth::{
 };
 use geomaticist_gnss_engine::tropo::TropoInputs;
 use geomaticist_gnss_engine::{Options, StaticResult, solve};
+use geomaticist_gnss_products::Antex;
 
 const T0: f64 = 2300.0 * 604_800.0 + 345_600.0;
 const BASE: [f64; 3] = [4_395_470.63, 617_743.11, 4_565_607.21];
@@ -188,6 +189,81 @@ fn with_one_system_and_the_float_metres_off_it_still_fixes() {
         "{from_float:?}"
     );
     assert!(r.fix["short"].get("code_from_float_m").is_some());
+    let (h, u) = error_mm(&sc, &r);
+    assert!(h < 8.0 && u < 15.0, "off by {h:.1} mm, {u:.1} mm up");
+}
+
+/// An ANTEX file with two receiver antennas, each calibrated on the GPS frequencies only.
+fn antex_gps_only() -> Antex {
+    fn line(body: &str, label: &str) -> String {
+        format!("{body:<60}{label}\n")
+    }
+    let mut t = String::new();
+    t += &line("     1.4            M", "ANTEX VERSION / SYST");
+    t += &line("A", "PCV TYPE / REFANT");
+    t += &line("", "END OF HEADER");
+    for name in ["SYNTHA", "SYNTHB"] {
+        t += &line("", "START OF ANTENNA");
+        t += &line(&format!("{name:<16}NONE"), "TYPE / SERIAL NO");
+        t += &line(
+            "ROBOT               TEST                     1    01-JAN-20",
+            "METH / BY / # / DATE",
+        );
+        t += &line("     0.0", "DAZI");
+        t += &line("     0.0  90.0   5.0", "ZEN1 / ZEN2 / DZEN");
+        t += &line("     2", "# OF FREQUENCIES");
+        for f in ["G01", "G02"] {
+            t += &line(&format!("   {f}"), "START OF FREQUENCY");
+            t += &line("      0.00      0.00    100.00", "NORTH / EAST / UP");
+            t += &line(&format!("   NOAZI{}", "    0.00".repeat(19)), "");
+            t += &line(&format!("   {f}"), "END OF FREQUENCY");
+        }
+        t += &line("", "END OF ANTENNA");
+    }
+    Antex::from_bytes(t.into_bytes())
+}
+
+#[test]
+fn systems_without_a_calibration_find_the_position_but_are_not_in_it() {
+    // two antenna types calibrated for GPS only: Galileo and BeiDou are left out, and the eight GPS
+    // satellites are too few for the search as set here. The position is found with every system and
+    // computed with GPS alone
+    let mut sc = scene(26.0, &ALL, 6.0, 7);
+    sc.base.antenna = "SYNTHA          NONE".into();
+    sc.rover.antenna = "SYNTHB          NONE".into();
+    let mut o = Options::default();
+    o.short_sats_min = 12;
+    let mut atx = antex_gps_only();
+    let orb = sc.orbit.orbits();
+    let fcn: BTreeMap<Sat, i32> = BTreeMap::new();
+    let tin = TropoInputs::default();
+    let r = solve(
+        &sc.base,
+        &sc.rover,
+        &orb,
+        BASE,
+        &o,
+        Some(&mut atx),
+        &fcn,
+        None,
+        &tin,
+    )
+    .unwrap()
+    .0;
+    assert!(
+        r.notes.iter().any(|n| n.contains("left out")),
+        "{:?}",
+        r.notes
+    );
+    assert!(r.fixed, "{:?}", r.fix);
+    let short = &r.fix["short"];
+    assert_eq!(short["seeded"], true);
+    let with = short["found_with"]["sats"].as_u64().unwrap();
+    let own = short["sats"].as_u64().unwrap();
+    assert!(
+        with >= 12 && own < 12,
+        "found with {with}, computed with {own}"
+    );
     let (h, u) = error_mm(&sc, &r);
     assert!(h < 8.0 && u < 15.0, "off by {h:.1} mm, {u:.1} mm up");
 }

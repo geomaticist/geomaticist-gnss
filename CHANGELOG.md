@@ -17,7 +17,10 @@ All notable changes to this project are listed here. The format follows
   uses no code and no arcs, so a rover under trees (a new arc every few epochs, codes metres off) can be
   fixed. The result's fix mode is `short-line search`; `fix.short` records the agreement, the next
   candidate and the validation, also when the search refuses. Options `short_km`, `short_box`,
-  `short_q_min`, `short_margin`, `short_share_min`, `short_sats_min`.
+  `short_q_min`, `short_margin`, `short_share_min`, `short_sats_min`. When systems were left out for want
+  of antenna calibrations at both ends (`cal_rule` own) and the search does not pass on the rest, the
+  position is found with every system and computed with the calibrated ones alone (`fix.short.seeded`,
+  `fix.short.found_with`).
 - Static baselines: a receiver whose codes are tens of metres off (under trees) is no longer refused as
   having moved during the session.
 

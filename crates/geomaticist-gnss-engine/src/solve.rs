@@ -2380,6 +2380,91 @@ pub fn solve(
     rover_xyz0: Option<[f64; 3]>,
     tropo: &TropoInputs,
 ) -> Result<(StaticResult, Stages), EngineError> {
+    let first = solve_once(
+        base,
+        rover,
+        orb,
+        base_xyz,
+        opts_in,
+        antex.as_deref_mut(),
+        fcn,
+        rover_xyz0,
+        tropo,
+    )?;
+    if !search_needs_every_system(&first.0, opts_in) {
+        return Ok(first);
+    }
+    // Systems the antenna calibrations do not cover at both ends were left out, and the short-line search
+    // did not pass on the rest. Which position the phases agree on does not hang on millimetres of phase
+    // center: find it with every system, then compute it with the calibrated ones alone.
+    let mut every = opts_in.clone();
+    every.cal_rule = "search".into();
+    let Ok((found, _)) = solve_once(
+        base,
+        rover,
+        orb,
+        base_xyz,
+        &every,
+        antex.as_deref_mut(),
+        fcn,
+        rover_xyz0,
+        tropo,
+    ) else {
+        return Ok(first);
+    };
+    if found.fix.get("mode").and_then(serde_json::Value::as_str) != Some("short-line search") {
+        return Ok(first);
+    }
+    let mut seeded = opts_in.clone();
+    seeded.short_seed = Some(found.rover_xyz);
+    match solve_once(
+        base, rover, orb, base_xyz, &seeded, antex, fcn, rover_xyz0, tropo,
+    ) {
+        Ok((mut r, st)) if r.fixed => {
+            if let Some(serde_json::Value::Object(short)) = r.fix.get_mut("short") {
+                short.insert(
+                    "found_with".into(),
+                    found.fix.get("short").cloned().unwrap_or_default(),
+                );
+            }
+            Ok((r, st))
+        }
+        _ => Ok(first),
+    }
+}
+
+/// The first pass left systems out for want of antenna calibrations and its short-line search refused:
+/// the case for finding the position with every system.
+fn search_needs_every_system(r: &StaticResult, opts: &Options) -> bool {
+    !r.fixed
+        && opts.fix
+        && opts.short_km > 0.0
+        && opts.cal_rule == "own"
+        && opts.short_seed.is_none()
+        && r.fix
+            .get("short")
+            .and_then(|s| s.get("status"))
+            .and_then(serde_json::Value::as_str)
+            == Some("refused")
+        && r.notes.iter().any(|n| n.contains(CAL_LEFT_OUT))
+}
+
+/// The note of systems left out by `cal_rule` "own".
+const CAL_LEFT_OUT: &str = "left out: no receiver calibration of their frequencies at both ends";
+
+/// One pass of [`solve`].
+#[allow(clippy::too_many_arguments)]
+fn solve_once(
+    base: &StationObs,
+    rover: &StationObs,
+    orb: &Orbits,
+    base_xyz: [f64; 3],
+    opts_in: &Options,
+    mut antex: Option<&mut Antex>,
+    fcn: &BTreeMap<Sat, i32>,
+    rover_xyz0: Option<[f64; 3]>,
+    tropo: &TropoInputs,
+) -> Result<(StaticResult, Stages), EngineError> {
     let t_start = Instant::now();
     let mut opts = opts_in.clone();
     let mut notes: Vec<String> = Vec::new();
@@ -2624,8 +2709,12 @@ pub fn solve(
         if !out_sys.is_empty() {
             cols.retain(|c| !out_sys.contains(&c.sys.letter()));
             notes.push(format!(
-                "{} left out: no receiver calibration of their frequencies at both ends (cal_rule own)",
-                out_sys.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                "{} {CAL_LEFT_OUT} (cal_rule own)",
+                out_sys
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         if cols.is_empty() {
