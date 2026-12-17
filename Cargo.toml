@@ -15,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -28,13 +28,13 @@ categories = ["science::geo", "command-line-utilities"]
 publish = false
 
 [workspace.dependencies]
-geomaticist-gnss-core = { path = "crates/geomaticist-gnss-core", version = "0.1.0" }
-geomaticist-gnss-rinex = { path = "crates/geomaticist-gnss-rinex", version = "0.1.0" }
-geomaticist-gnss-products = { path = "crates/geomaticist-gnss-products", version = "0.1.0" }
-geomaticist-gnss-engine = { path = "crates/geomaticist-gnss-engine", version = "0.1.0" }
-geomaticist-gnss-ppp = { path = "crates/geomaticist-gnss-ppp", version = "0.1.0" }
-geomaticist-gnss-decoders = { path = "crates/geomaticist-gnss-decoders", version = "0.1.0" }
-geomaticist-gnss-events = { path = "crates/geomaticist-gnss-events", version = "0.1.0" }
+geomaticist-gnss-core = { path = "crates/geomaticist-gnss-core", version = "0.2.0" }
+geomaticist-gnss-rinex = { path = "crates/geomaticist-gnss-rinex", version = "0.2.0" }
+geomaticist-gnss-products = { path = "crates/geomaticist-gnss-products", version = "0.2.0" }
+geomaticist-gnss-engine = { path = "crates/geomaticist-gnss-engine", version = "0.2.0" }
+geomaticist-gnss-ppp = { path = "crates/geomaticist-gnss-ppp", version = "0.2.0" }
+geomaticist-gnss-decoders = { path = "crates/geomaticist-gnss-decoders", version = "0.2.0" }
+geomaticist-gnss-events = { path = "crates/geomaticist-gnss-events", version = "0.2.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 flate2 = "1"

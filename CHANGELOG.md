@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-17
+
 - Validation: `docs/VALIDATION.md` with results against NGS published coordinates, a worldwide CORS study
   that anyone can rerun, and a timing comparison with RTKLIB. A CI test solves three NOAA CORS baselines
   (65 m, 27 km, 119 km) and PPP at three stations and checks them against NGS coordinates
