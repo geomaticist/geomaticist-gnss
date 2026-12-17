@@ -639,9 +639,9 @@ pub fn spp_track(
 /// A code residual over this (m) is an outlier to the robust epoch solution.
 const SPP_OUTLIER_M: f64 = 15.0;
 
-/// [`spp_track`] with each position's σ (m, from its code residuals). `robust`: an epoch needs two codes
-/// more than it has unknowns, and its worst code is left out while it is over [`SPP_OUTLIER_M`] from the
-/// solution (codes tens of metres off under trees are not the receiver moving).
+/// [`spp_track`] with each position's σ (m, from its code residuals; 0 without a code to spare).
+/// `robust`: an epoch's worst code is left out while it is over [`SPP_OUTLIER_M`] from the solution and
+/// two codes more than unknowns remain (codes tens of metres off under trees are not the receiver moving).
 fn spp_track_with(
     st: &StationObs,
     orb: &Orbits,
@@ -710,9 +710,6 @@ fn spp_track_with(
         }
         let (mut xk, mut v, mut nu, mut qp) = spp_epoch(&m, &p[k], &xs[k], &sysi, x0);
         if robust {
-            if m.len() < nu + 2 {
-                continue;
-            }
             while m.len() > nu + 2 {
                 let worst = argmax(&v.iter().map(|x| x.abs()).collect::<Vec<_>>());
                 if v[worst].abs() <= SPP_OUTLIER_M {
@@ -728,7 +725,8 @@ fn spp_track_with(
             let sigma = if dof > 0 {
                 (qp * v.iter().map(|x| x * x).sum::<f64>() / dof as f64).sqrt()
             } else {
-                f64::INFINITY
+                // no code to spare: nothing to judge the position by but its distance
+                0.0
             };
             out.push((idx[k], [xk[0], xk[1], xk[2]], sigma));
         }

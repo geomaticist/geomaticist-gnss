@@ -46,6 +46,8 @@ const FINE_HALF: f64 = 0.15;
 const COARSE_PEAKS: usize = 24;
 /// Candidates taken to least squares.
 const CANDIDATES: usize = 24;
+/// Phases the candidates are climbed and compared on (a longer session is thinned by epoch).
+const MID_PHASES: usize = 20_000;
 /// Time blocks of the validation.
 const BLOCKS: usize = 4;
 /// The code-only position is searched around too when it is this far from the float position, m.
@@ -573,6 +575,10 @@ pub fn search(
 
     // 3. each seed climbed to its own top of the agreement (a different top is a different set of whole
     // cycles), then least squares from the best
+    // (climbing and comparing on at most ~MID_PHASES phases: a long session does not need them all to
+    // tell the candidates apart; the least squares below takes every phase)
+    let full = band;
+    let band = full.thinned(full.ph.len().div_ceil(MID_PHASES));
     let mut tops: Vec<(f64, [f64; 3])> = Vec::new();
     for s in &seeds {
         let (q, d) = climb(&band, *s);
@@ -584,7 +590,7 @@ pub fn search(
     let Some(&(_, top)) = tops.first() else {
         return refuse(info, "no candidate position".into());
     };
-    let Some(best) = refine(&band, top).filter(|l| dist(l.d, top) < 0.05) else {
+    let Some(best) = refine(&full, top).filter(|l| dist(l.d, top) < 0.05) else {
         return refuse(info, "no candidate position holds".into());
     };
     let q1 = band.quality(&band.groups, best.d);
@@ -642,7 +648,9 @@ pub fn search(
     let edge = centres
         .iter()
         .all(|o| (0..3).any(|c| (best.d[c] - o[c]).abs() > half - 2.0 * COARSE_STEP));
-    let why = if q1 < opts.short_q_min {
+    let why = if others.is_empty() {
+        "no other candidate position to compare with".to_owned()
+    } else if q1 < opts.short_q_min {
         format!("agreement {q1:.2} (at least {:.2})", opts.short_q_min)
     } else if q1 - q2 < opts.short_margin {
         format!(
